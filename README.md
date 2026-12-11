@@ -39,6 +39,22 @@ pnpm worker
 La base de datos se crea sola en `data/app.db` (ignorada por git) y se
 siembra con 5 tareas de ejemplo la primera vez.
 
+## Flujo de ramas
+
+| Rama | Uso |
+| ---- | --- |
+| `prod` | Producción. Solo recibe merges desde `develop` mediante PR (releases). |
+| `develop` | Integración y rama por defecto. Todo el trabajo va aquí. |
+
+- El worker crea el worktree y la rama de cada tarea **desde la rama por
+  defecto** (`develop`) y abre la PR contra ella.
+- Puedes forzar otra base con `FLOWOPS_BASE_BRANCH=develop`.
+- Recomendado en `prod`: PR obligatoria, 1 aprobación, conversaciones resueltas,
+  sin force-push ni borrado. En `develop`: PR obligatoria, sin aprobación
+  (permite integrar rápido), sin force-push ni borrado.
+- En repos **privados**, GitHub exige plan Pro para branch protection/rulesets.
+  Alternativas: hacer el repo público o aplicar las reglas manualmente.
+
 ## Qué incluye (Fase 1)
 
 - Board con 6 carriles: `Backlog`, `Queue`, `Running`, `Review`, `Done`, `Issues`.
@@ -71,8 +87,8 @@ siembra con 5 tareas de ejemplo la primera vez.
 
 - **Worktree por tarea**: si `repo_path` apunta a un repo git, el agente trabaja
   en un worktree aislado en `data/worktrees/<id>` sobre una rama
-  `flowops/<id>-<slug>`. La rama base se detecta desde `origin/HEAD`, `main` o
-  `master`.
+  `flowops/<id>-<slug>`. La rama base es la rama por defecto del repo
+  (`origin/HEAD`, normalmente `develop`) o `FLOWOPS_BASE_BRANCH`.
 - **Commit automático** de los cambios del agente con mensaje
   `flowops: <título>`.
 - **Push** de la rama a `origin` si existe remoto.

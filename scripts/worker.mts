@@ -94,7 +94,9 @@ async function prepareWorkspace(task: Task): Promise<Workspace> {
   }
 
   const repo = await repoRoot(input);
-  const base = await defaultBaseBranch(repo);
+  const base =
+    process.env.FLOWOPS_BASE_BRANCH?.trim() ||
+    (await defaultBaseBranch(repo));
   const branch = branchForTask(task.id, task.title);
   const root = process.env.FLOWOPS_WORKTREES
     ? path.resolve(process.env.FLOWOPS_WORKTREES)
