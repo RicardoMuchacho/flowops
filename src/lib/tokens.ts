@@ -8,7 +8,7 @@ export const TONE: Record<
     dot: "bg-muted",
     text: "text-muted",
     border: "border-line/70",
-    soft: "bg-white/[0.04]",
+    soft: "bg-fg/[0.05]",
   },
   lime: {
     dot: "bg-lime",
