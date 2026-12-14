@@ -66,8 +66,17 @@ function applyTheme(theme: Theme) {
   window.dispatchEvent(new Event(THEME_EVENT));
 }
 
-export function ThemeMenu() {
+interface Props {
+  defaultRepoPath: string;
+  onDefaultRepoPathChange: (value: string) => void;
+}
+
+export function ThemeMenu({ defaultRepoPath, onDefaultRepoPathChange }: Props) {
   const [open, setOpen] = useState(false);
+  const [repoDraft, setRepoDraft] = useState(defaultRepoPath);
+  const [savingRepo, setSavingRepo] = useState(false);
+  const [repoError, setRepoError] = useState<string | null>(null);
+  const [repoSaved, setRepoSaved] = useState(false);
   const theme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -92,6 +101,46 @@ export function ThemeMenu() {
   function choose(next: Theme) {
     applyTheme(next);
     setOpen(false);
+  }
+
+  function toggle() {
+    if (!open) {
+      setRepoDraft(defaultRepoPath);
+      setRepoError(null);
+      setRepoSaved(false);
+    }
+    setOpen((value) => !value);
+  }
+
+  async function saveRepo(event: React.FormEvent) {
+    event.preventDefault();
+    const value = repoDraft.trim();
+    setSavingRepo(true);
+    setRepoError(null);
+    setRepoSaved(false);
+
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ defaultRepoPath: value }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        settings?: { defaultRepoPath?: string };
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        throw new Error(data?.error ?? "No se pudo guardar el repo por defecto.");
+      }
+      const savedPath = data?.settings?.defaultRepoPath ?? value;
+      setRepoDraft(savedPath);
+      onDefaultRepoPathChange(savedPath);
+      setRepoSaved(true);
+    } catch (err) {
+      setRepoError((err as Error).message);
+    } finally {
+      setSavingRepo(false);
+    }
   }
 
   return (
@@ -122,6 +171,46 @@ export function ThemeMenu() {
           <p className="px-2.5 pb-2 pt-1.5 font-mono text-[9px] uppercase tracking-[0.28em] text-muted">
             Configuraciones
           </p>
+
+          <form onSubmit={saveRepo} className="px-1.5 pb-2">
+            <label
+              htmlFor="settings-default-repo"
+              className="block px-1 pb-1 font-mono text-[9px] uppercase tracking-[0.2em] text-muted/60"
+            >
+              Repo / ruta por defecto
+            </label>
+            <input
+              id="settings-default-repo"
+              value={repoDraft}
+              onChange={(event) => setRepoDraft(event.target.value)}
+              placeholder="https://github.com/org/repo"
+              className="w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] text-fg placeholder:text-muted/50 outline-none transition focus:border-lime/50 focus:ring-2 focus:ring-lime/15"
+            />
+            <p className="px-1 pt-1 font-mono text-[8.5px] uppercase tracking-[0.12em] text-muted/60">
+              Se usará al crear tareas nuevas
+            </p>
+            <div className="mt-1.5 flex items-center gap-2 px-1">
+              <button
+                type="submit"
+                disabled={savingRepo || repoDraft.trim() === defaultRepoPath}
+                className="rounded-md bg-lime px-2.5 py-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-ink transition hover:bg-lime/90 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {savingRepo ? "Guardando…" : "Guardar"}
+              </button>
+              {repoSaved ? (
+                <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-lime">
+                  Guardado
+                </span>
+              ) : null}
+              {repoError ? (
+                <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-rose">
+                  {repoError}
+                </span>
+              ) : null}
+            </div>
+          </form>
+
+          <div className="mx-2 mb-2 h-px bg-line/70" />
 
           <p className="px-2.5 pb-1 font-mono text-[9px] uppercase tracking-[0.2em] text-muted/60">
             Tema

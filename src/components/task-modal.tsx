@@ -23,12 +23,26 @@ const labelClass =
 interface Props {
   open: boolean;
   busy: boolean;
+  defaultRepoPath: string;
   onClose: () => void;
   onCreate: (draft: TaskDraft) => Promise<boolean>;
 }
 
-export function TaskModal({ open, busy, onClose, onCreate }: Props) {
+export function TaskModal({
+  open,
+  busy,
+  defaultRepoPath,
+  onClose,
+  onCreate,
+}: Props) {
   const [draft, setDraft] = useState<TaskDraft>(EMPTY);
+  const [wasOpen, setWasOpen] = useState(false);
+
+  // Al abrir, precarga el repo por defecto configurado en el menú de ajustes.
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setDraft({ ...EMPTY, repoPath: defaultRepoPath });
+  }
 
   function close() {
     setDraft(EMPTY);
