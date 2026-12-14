@@ -3,12 +3,14 @@
 import { PRIORITY } from "@/lib/tokens";
 import { relativeTime, shortId } from "@/lib/format";
 import type { Task } from "@/lib/types";
+import { PencilIcon } from "./icons";
 
 interface Props {
   task: Task;
   index: number;
   dragging: boolean;
   onOpen: (id: string) => void;
+  onEdit?: (id: string) => void;
   onDragStart: (id: string) => void;
   onDragEnd: () => void;
 }
@@ -18,6 +20,7 @@ export function TaskCard({
   index,
   dragging,
   onOpen,
+  onEdit,
   onDragStart,
   onDragEnd,
 }: Props) {
@@ -71,6 +74,21 @@ export function TaskCard({
         <span className="ml-auto tabular-nums text-muted/60">
           {relativeTime(task.updatedAt)}
         </span>
+        {onEdit ? (
+          <button
+            type="button"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              onEdit(task.id);
+            }}
+            aria-label="Editar tarea"
+            title="Editar tarea"
+            className="-mr-1 grid h-6 w-6 shrink-0 place-items-center rounded-md border border-line/70 text-muted transition hover:border-lime/50 hover:bg-lime/10 hover:text-lime"
+          >
+            <PencilIcon className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
       </div>
     </article>
   );

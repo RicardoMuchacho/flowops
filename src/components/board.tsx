@@ -20,7 +20,8 @@ export function Board() {
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [query, setQuery] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
-  const [creating, setCreating] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [overCol, setOverCol] = useState<TaskStatus | null>(null);
@@ -99,6 +100,7 @@ export function Board() {
   }, [tasks, query]);
 
   const selected = tasks?.find((task) => task.id === selectedId) ?? null;
+  const editing = tasks?.find((task) => task.id === editingId) ?? null;
 
   const stats = useMemo(() => {
     const all = tasks ?? [];
@@ -139,7 +141,7 @@ export function Board() {
   }
 
   async function handleCreate(draft: TaskDraft): Promise<boolean> {
-    setCreating(true);
+    setSaving(true);
     setError(null);
     try {
       const res = await fetch("/api/tasks", {
@@ -158,7 +160,34 @@ export function Board() {
       setError((err as Error).message);
       return false;
     } finally {
-      setCreating(false);
+      setSaving(false);
+    }
+  }
+
+  async function handleUpdate(draft: TaskDraft): Promise<boolean> {
+    if (!editingId) return false;
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/tasks/${editingId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(draft),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error((data as { error?: string })?.error ?? "No se pudo guardar la tarea.");
+      }
+      const task = (data as { task: Task }).task;
+      setTasks((prev) =>
+        prev ? prev.map((item) => (item.id === task.id ? task : item)) : prev,
+      );
+      return true;
+    } catch (err) {
+      setError((err as Error).message);
+      return false;
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -221,7 +250,10 @@ export function Board() {
             <Readout label="Review" value={stats.review} tone="text-sky" />
             <button
               type="button"
-              onClick={() => setModalOpen(true)}
+              onClick={() => {
+                setEditingId(null);
+                setModalOpen(true);
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg bg-lime px-3 py-2 text-sm font-semibold text-ink transition hover:bg-lime/90 active:translate-y-px"
             >
               <PlusIcon className="h-4 w-4" />
@@ -348,6 +380,7 @@ export function Board() {
                         index={index}
                         dragging={dragId === task.id}
                         onOpen={setSelectedId}
+                        onEdit={col.id === "backlog" ? setEditingId : undefined}
                         onDragStart={setDragId}
                         onDragEnd={() => {
                           setDragId(null);
@@ -364,11 +397,17 @@ export function Board() {
       </main>
 
       <TaskModal
-        open={modalOpen}
-        busy={creating}
+        open={modalOpen || editing !== null}
+        busy={saving}
+        mode={editing ? "edit" : "create"}
+        task={editing}
         defaultRepoPath={defaultRepoPath}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingId(null);
+        }}
         onCreate={handleCreate}
+        onUpdate={handleUpdate}
       />
 
       <TaskDrawer
@@ -378,6 +417,11 @@ export function Board() {
         onMove={(status) => {
           if (selected) void moveTask(selected.id, status);
         }}
+        onEdit={
+          selected?.status === "backlog"
+            ? () => setEditingId(selected.id)
+            : undefined
+        }
         onDelete={() => {
           if (selected) void handleDelete(selected.id);
         }}
