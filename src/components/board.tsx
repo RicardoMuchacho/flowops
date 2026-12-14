@@ -11,6 +11,7 @@ import { TONE } from "@/lib/tokens";
 import { TaskCard } from "./task-card";
 import { TaskDrawer } from "./task-drawer";
 import { TaskModal } from "./task-modal";
+import { ThemeMenu } from "./theme-menu";
 import { BoltIcon, PlusIcon, SearchIcon } from "./icons";
 
 const REFRESH_MS = 6000;
@@ -25,6 +26,7 @@ export function Board() {
   const [overCol, setOverCol] = useState<TaskStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [workerOnline, setWorkerOnline] = useState<boolean | null>(null);
+  const [defaultRepoPath, setDefaultRepoPath] = useState("");
 
   const load = useCallback(async () => {
     const res = await fetch("/api/tasks", { cache: "no-store" });
@@ -65,6 +67,23 @@ export function Board() {
     return () => {
       alive = false;
       window.clearInterval(id);
+    };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/settings", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { settings?: { defaultRepoPath?: string } } | null) => {
+        if (alive && typeof data?.settings?.defaultRepoPath === "string") {
+          setDefaultRepoPath(data.settings.defaultRepoPath);
+        }
+      })
+      .catch(() => {
+        // Sin configuración cargada el formulario usa el repo vacío.
+      });
+    return () => {
+      alive = false;
     };
   }, []);
 
@@ -208,6 +227,10 @@ export function Board() {
               <PlusIcon className="h-4 w-4" />
               <span className="hidden sm:inline">Nueva tarea</span>
             </button>
+            <ThemeMenu
+              defaultRepoPath={defaultRepoPath}
+              onDefaultRepoPathChange={setDefaultRepoPath}
+            />
           </div>
         </div>
       </header>
@@ -343,6 +366,7 @@ export function Board() {
       <TaskModal
         open={modalOpen}
         busy={creating}
+        defaultRepoPath={defaultRepoPath}
         onClose={() => setModalOpen(false)}
         onCreate={handleCreate}
       />

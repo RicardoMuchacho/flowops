@@ -1,6 +1,12 @@
 @import "tailwindcss";
 
-@theme inline {
+/*
+ * Los tokens de color viven en variables CSS para que cada tema pueda
+ * redefinirlos. `@theme` (sin `inline`) hace que las utilidades de Tailwind
+ * apunten a `var(--color-*)` en lugar de incrustar el valor literal, as?? que
+ * basta con sobrescribir las variables en `html[data-theme="..."]`.
+ */
+@theme {
   --color-ink: #0a0b08;
   --color-panel: #0f1109;
   --color-surface: #14170d;
@@ -13,14 +19,76 @@
   --color-sky: #7cc4ff;
   --color-mint: #7ce6a6;
   --color-rose: #ff7768;
+  --color-scrim: #050603;
 
   --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-plex), ui-monospace, SFMono-Regular, monospace;
 }
 
+/* Tema original (por defecto) */
 :root {
   color-scheme: dark;
+  --app-bg:
+    radial-gradient(900px 520px at 12% -8%, rgba(201, 247, 90, 0.1), transparent 62%),
+    radial-gradient(760px 420px at 100% 0%, rgba(124, 196, 255, 0.07), transparent 60%),
+    radial-gradient(720px 480px at 55% 120%, rgba(255, 180, 87, 0.05), transparent 60%);
+  --app-grid-line: rgba(201, 247, 90, 0.05);
+  --app-scroll-thumb: #2a2f1d;
+  --app-scroll-thumb-hover: #3a4227;
+  --app-selection-fg: #0a0b08;
+}
+
+/* Tema claro: fondo blanco y acentos con contraste sobre blanco */
+html[data-theme="light"] {
+  color-scheme: light;
+  --color-ink: #f7f8f4;
+  --color-panel: #ffffff;
+  --color-surface: #ffffff;
+  --color-raised: #eef0e8;
+  --color-line: #d8dccf;
+  --color-fg: #14170d;
+  --color-muted: #5b6253;
+  --color-lime: #4d7c0f;
+  --color-amber: #b45309;
+  --color-sky: #0369a1;
+  --color-mint: #0f766e;
+  --color-rose: #be123c;
+  --color-scrim: #0f120a;
+  --app-bg:
+    radial-gradient(900px 520px at 12% -8%, rgba(77, 124, 15, 0.1), transparent 62%),
+    radial-gradient(760px 420px at 100% 0%, rgba(3, 105, 161, 0.08), transparent 60%),
+    radial-gradient(720px 480px at 55% 120%, rgba(180, 83, 9, 0.06), transparent 60%);
+  --app-grid-line: rgba(20, 23, 13, 0.05);
+  --app-scroll-thumb: #c6ccba;
+  --app-scroll-thumb-hover: #aab29b;
+  --app-selection-fg: #ffffff;
+}
+
+/* Tema oscuro: negro profundo con acentos violeta */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-ink: #070a0f;
+  --color-panel: #0b0f16;
+  --color-surface: #10151e;
+  --color-raised: #161c27;
+  --color-line: #232b38;
+  --color-fg: #e6edf7;
+  --color-muted: #8695a8;
+  --color-lime: #a78bfa;
+  --color-amber: #fbbf24;
+  --color-sky: #7dd3fc;
+  --color-mint: #86efac;
+  --color-rose: #fb7185;
+  --color-scrim: #010307;
+  --app-bg:
+    radial-gradient(900px 520px at 12% -8%, rgba(167, 139, 250, 0.14), transparent 62%),
+    radial-gradient(760px 420px at 100% 0%, rgba(125, 211, 252, 0.08), transparent 60%),
+    radial-gradient(720px 480px at 55% 120%, rgba(251, 191, 36, 0.05), transparent 60%);
+  --app-grid-line: rgba(167, 139, 250, 0.06);
+  --app-scroll-thumb: #232b38;
+  --app-scroll-thumb-hover: #333e4f;
+  --app-selection-fg: #070a0f;
 }
 
 html {
@@ -30,10 +98,7 @@ html {
 body {
   min-height: 100dvh;
   background-color: var(--color-ink);
-  background-image:
-    radial-gradient(900px 520px at 12% -8%, rgba(201, 247, 90, 0.1), transparent 62%),
-    radial-gradient(760px 420px at 100% 0%, rgba(124, 196, 255, 0.07), transparent 60%),
-    radial-gradient(720px 480px at 55% 120%, rgba(255, 180, 87, 0.05), transparent 60%);
+  background-image: var(--app-bg);
   color: var(--color-fg);
   font-family: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -48,8 +113,8 @@ body::before {
   z-index: 0;
   pointer-events: none;
   background-image:
-    linear-gradient(to right, rgba(201, 247, 90, 0.05) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(201, 247, 90, 0.05) 1px, transparent 1px);
+    linear-gradient(to right, var(--app-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--app-grid-line) 1px, transparent 1px);
   background-size: 48px 48px;
   -webkit-mask-image: radial-gradient(
     ellipse 120% 90% at 50% 0%,
@@ -65,12 +130,12 @@ body::before {
 
 ::selection {
   background: var(--color-lime);
-  color: #0a0b08;
+  color: var(--app-selection-fg);
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #2a2f1d transparent;
+  scrollbar-color: var(--app-scroll-thumb) transparent;
 }
 
 ::-webkit-scrollbar {
@@ -79,14 +144,14 @@ body::before {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #2a2f1d;
+  background: var(--app-scroll-thumb);
   border-radius: 999px;
   border: 2px solid transparent;
   background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3a4227;
+  background: var(--app-scroll-thumb-hover);
   background-clip: padding-box;
 }
 
