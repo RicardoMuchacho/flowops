@@ -75,7 +75,7 @@ export function TaskDrawer({ task, onClose, onMove, onDelete }: Props) {
         type="button"
         aria-label="Cerrar detalle"
         onClick={onClose}
-        className="fade-in absolute inset-0 bg-ink/70 backdrop-blur-sm"
+        className="fade-in absolute inset-0 bg-scrim/70 backdrop-blur-sm"
       />
 
       <aside

@@ -65,7 +65,7 @@ export function TaskModal({ open, busy, onClose, onCreate }: Props) {
 
   return (
     <div
-      className="fade-in fixed inset-0 z-50 grid place-items-center bg-ink/75 p-4 backdrop-blur-sm"
+      className="fade-in fixed inset-0 z-50 grid place-items-center bg-scrim/75 p-4 backdrop-blur-sm"
       onClick={close}
     >
       <div

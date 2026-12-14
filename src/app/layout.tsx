@@ -31,13 +31,23 @@ export const metadata: Metadata = {
     "Tablero kanban donde un agente de IA recoge las tareas y las resuelve.",
 };
 
+/**
+ * Aplica el tema guardado antes del primer paint para evitar el flash.
+ * `original` es el tema por defecto y no necesita atributo.
+ */
+const themeBootstrap = `(function(){try{var t=localStorage.getItem("flowops-theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t)}}catch(e){}})();`;
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="es"
       className={`${display.variable} ${body.variable} ${mono.variable} h-full antialiased`}
+      suppressHydrationWarning
     >
-      <body className="min-h-full">{children}</body>
+      <body className="min-h-full">
+        <script dangerouslySetInnerHTML={{ __html: themeBootstrap }} />
+        {children}
+      </body>
     </html>
   );
 }
