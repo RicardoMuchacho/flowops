@@ -147,8 +147,8 @@ export function ThemeMenu({ defaultRepoPath, onDefaultRepoPathChange }: Props) {
     <div ref={rootRef} className="relative">
       <button
         type="button"
-        onClick={toggle}
-        aria-haspopup="dialog"
+        onClick={() => setOpen((value) => !value)}
+        aria-haspopup="menu"
         aria-expanded={open}
         aria-label="Configuraciones"
         title="Configuraciones"
@@ -164,9 +164,9 @@ export function ThemeMenu({ defaultRepoPath, onDefaultRepoPathChange }: Props) {
 
       {open ? (
         <div
-          role="dialog"
+          role="menu"
           aria-label="Configuraciones"
-          className="fade-in absolute right-0 top-full z-50 mt-2 w-72 overflow-hidden rounded-xl border border-line bg-panel p-1.5 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.85)]"
+          className="fade-in absolute right-0 top-full z-50 mt-2 w-64 overflow-hidden rounded-xl border border-line bg-panel p-1.5 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.85)]"
         >
           <p className="px-2.5 pb-2 pt-1.5 font-mono text-[9px] uppercase tracking-[0.28em] text-muted">
             Configuraciones

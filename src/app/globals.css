@@ -3,7 +3,7 @@
 /*
  * Los tokens de color viven en variables CSS para que cada tema pueda
  * redefinirlos. `@theme` (sin `inline`) hace que las utilidades de Tailwind
- * apunten a `var(--color-*)` en lugar de incrustar el valor literal, as?? que
+ * apunten a `var(--color-*)` en lugar de incrustar el valor literal, así que
  * basta con sobrescribir las variables en `html[data-theme="..."]`.
  */
 @theme {
