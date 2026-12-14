@@ -64,7 +64,7 @@ export function TaskCard({
       ) : null}
 
       <div className="mt-3 flex items-center gap-1.5 pl-1 font-mono text-[9px] uppercase tracking-[0.14em] text-muted/80">
-        <span className="rounded bg-white/[0.05] px-1.5 py-0.5 text-muted">
+        <span className="rounded bg-fg/[0.06] px-1.5 py-0.5 text-muted">
           {task.agent || "build"}
         </span>
         {task.model ? <span className="truncate text-muted/60">{task.model}</span> : null}
