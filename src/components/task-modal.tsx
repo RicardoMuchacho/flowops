@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { Priority, TaskDraft } from "@/lib/types";
-import { CloseIcon, PlusIcon } from "./icons";
+import type { Priority, Task, TaskDraft } from "@/lib/types";
+import { CloseIcon, PencilIcon, PlusIcon } from "./icons";
 
 const EMPTY: TaskDraft = {
   title: "",
@@ -14,6 +14,18 @@ const EMPTY: TaskDraft = {
   repoPath: "",
 };
 
+function draftFromTask(task: Task): TaskDraft {
+  return {
+    title: task.title,
+    description: task.description,
+    acceptance: task.acceptance,
+    priority: task.priority,
+    agent: task.agent,
+    model: task.model,
+    repoPath: task.repoPath,
+  };
+}
+
 const fieldClass =
   "w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg placeholder:text-muted/50 outline-none transition focus:border-lime/50 focus:ring-2 focus:ring-lime/15";
 
@@ -24,38 +36,45 @@ interface Props {
   open: boolean;
   busy: boolean;
   defaultRepoPath: string;
+  mode?: "create" | "edit";
+  task?: Task | null;
   onClose: () => void;
   onCreate: (draft: TaskDraft) => Promise<boolean>;
+  onUpdate?: (draft: TaskDraft) => Promise<boolean>;
 }
 
 export function TaskModal({
   open,
   busy,
   defaultRepoPath,
+  mode = "create",
+  task = null,
   onClose,
   onCreate,
+  onUpdate,
 }: Props) {
-  const [draft, setDraft] = useState<TaskDraft>(EMPTY);
-  const [wasOpen, setWasOpen] = useState(false);
+  const initial = task
+    ? draftFromTask(task)
+    : { ...EMPTY, repoPath: defaultRepoPath };
+  const [draft, setDraft] = useState<TaskDraft>(initial);
+  const signature = `${open ? "open" : "closed"}:${mode}:${task?.id ?? ""}`;
+  const [wasOpen, setWasOpen] = useState("closed:create:");
 
-  // Al abrir, precarga el repo por defecto configurado en el menú de ajustes.
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open) setDraft({ ...EMPTY, repoPath: defaultRepoPath });
+  // Al abrir o cambiar de tarea, precarga los valores actuales.
+  if (signature !== wasOpen) {
+    setWasOpen(signature);
+    if (open) setDraft(initial);
   }
 
   function close() {
-    setDraft(EMPTY);
+    setDraft(initial);
     onClose();
   }
 
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setDraft(EMPTY);
-        onClose();
-      }
+      if (event.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -70,12 +89,16 @@ export function TaskModal({
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!draft.title.trim()) return;
-    const ok = await onCreate({ ...draft, title: draft.title.trim() });
+    const action = mode === "edit" ? onUpdate : onCreate;
+    if (!action) return;
+    const ok = await action({ ...draft, title: draft.title.trim() });
     if (ok) {
-      setDraft(EMPTY);
+      setDraft(initial);
       onClose();
     }
   }
+
+  const editing = mode === "edit";
 
   return (
     <div
@@ -92,10 +115,10 @@ export function TaskModal({
         <div className="flex items-center justify-between border-b border-line/70 px-5 py-4">
           <div>
             <p className="font-mono text-[9px] uppercase tracking-[0.3em] text-lime">
-              new task
+              {editing ? "edit task" : "new task"}
             </p>
             <h2 id="new-task-title" className="mt-1 font-display text-xl font-semibold">
-              Añadir al backlog
+              {editing ? "Editar tarea" : "Añadir al backlog"}
             </h2>
           </div>
           <button
@@ -222,8 +245,18 @@ export function TaskModal({
               disabled={busy || !draft.title.trim()}
               className="inline-flex items-center gap-1.5 rounded-lg bg-lime px-4 py-2 text-sm font-semibold text-ink transition hover:bg-lime/90 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <PlusIcon className="h-4 w-4" />
-              {busy ? "Creando…" : "Crear tarea"}
+              {editing ? (
+                <PencilIcon className="h-4 w-4" />
+              ) : (
+                <PlusIcon className="h-4 w-4" />
+              )}
+              {busy
+                ? editing
+                  ? "Guardando…"
+                  : "Creando…"
+                : editing
+                  ? "Guardar cambios"
+                  : "Crear tarea"}
             </button>
           </div>
         </form>

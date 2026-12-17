@@ -4,16 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import { COLUMNS, type Task, type TaskEvent, type TaskStatus } from "@/lib/types";
 import { TONE, PRIORITY } from "@/lib/tokens";
 import { shortId } from "@/lib/format";
-import { ArrowUpRightIcon, CheckIcon, CloseIcon, TrashIcon } from "./icons";
+import { ArrowUpRightIcon, CheckIcon, CloseIcon, PencilIcon, TrashIcon } from "./icons";
 
 interface Props {
   task: Task | null;
   onClose: () => void;
   onMove: (status: TaskStatus) => void;
+  onEdit?: () => void;
   onDelete: () => void;
 }
 
-export function TaskDrawer({ task, onClose, onMove, onDelete }: Props) {
+export function TaskDrawer({ task, onClose, onMove, onEdit, onDelete }: Props) {
   const [events, setEvents] = useState<TaskEvent[]>([]);
   const timelineRef = useRef<HTMLDivElement | null>(null);
   const taskId = task?.id ?? null;
@@ -88,14 +89,27 @@ export function TaskDrawer({ task, onClose, onMove, onDelete }: Props) {
           <span className="font-mono text-[9px] uppercase tracking-[0.28em] text-muted">
             task // {shortId(task.id)}
           </span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="grid h-8 w-8 place-items-center rounded-md border border-line/70 text-muted transition hover:border-line hover:text-fg"
-            aria-label="Cerrar"
-          >
-            <CloseIcon className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            {onEdit ? (
+              <button
+                type="button"
+                onClick={onEdit}
+                className="grid h-8 w-8 place-items-center rounded-md border border-line/70 text-muted transition hover:border-lime/50 hover:text-lime"
+                aria-label="Editar tarea"
+                title="Editar tarea"
+              >
+                <PencilIcon className="h-4 w-4" />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={onClose}
+              className="grid h-8 w-8 place-items-center rounded-md border border-line/70 text-muted transition hover:border-line hover:text-fg"
+              aria-label="Cerrar"
+            >
+              <CloseIcon className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <div className="space-y-6 px-5 py-5">
