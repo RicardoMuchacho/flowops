@@ -10,6 +10,8 @@ import {
 } from "../src/lib/db";
 import {
   branchForTask,
+  changedFiles,
+  commentPullRequest,
   commitAll,
   createPullRequest,
   createWorktree,
@@ -21,10 +23,13 @@ import {
   hasRemote,
   isGitHubRemote,
   isGitRepo,
+  mergePullRequest,
+  pullRequestState,
   pushBranch,
   remoteUrl,
   removeWorktree,
   repoRoot,
+  type MergeStrategy,
 } from "../src/lib/git";
 import type { Task } from "../src/lib/types";
 
@@ -32,6 +37,17 @@ const POLL_MS = 2_000;
 const HEARTBEAT_MS = 5_000;
 const RUN_TIMEOUT_MS = 20 * 60_000;
 const SUMMARY_LIMIT = 2_000;
+
+const AUTOMERGE =
+  process.env.FLOWOPS_AUTOMERGE === "1" ||
+  process.env.FLOWOPS_AUTOMERGE === "true";
+const REVIEW_MODEL = process.env.FLOWOPS_REVIEW_MODEL?.trim() ?? "";
+const MERGE_AUTO = process.env.FLOWOPS_MERGE_AUTO === "1";
+
+function mergeStrategy(): MergeStrategy {
+  const raw = (process.env.FLOWOPS_MERGE_STRATEGY ?? "squash").toLowerCase();
+  return raw === "merge" || raw === "rebase" ? raw : "squash";
+}
 
 type Client = ReturnType<typeof OpenCode.make>;
 
@@ -403,6 +419,225 @@ async function finalizeGit(
   }
 }
 
+/** Rutas que nunca se mergean sin una persona detrás. */
+function isSensitivePath(file: string): boolean {
+  const normalized = file.replace(/\\/g, "/");
+  if (/^\.github\/workflows\//i.test(normalized)) return true;
+  if (
+    /(^|\/)\.env(\.[\w.-]+)?$/i.test(normalized) &&
+    !/\.(example|sample|template)$/i.test(normalized)
+  ) {
+    return true;
+  }
+  if (/\.(pem|key|p12|pfx)$/i.test(normalized)) return true;
+  if (/(^|\/)id_(rsa|ed25519|ecdsa)(\.pub)?$/i.test(normalized)) return true;
+  return false;
+}
+
+function buildReviewPrompt(task: Task, workspace: Workspace): string {
+  return [
+    "Eres un revisor de código senior dentro de FLOWOPS. Revisa la PR de esta tarea antes de mergearla.",
+    "",
+    `TAREA: ${task.title}`,
+    task.description ? `\nCONTEXTO:\n${task.description}` : "",
+    task.acceptance ? `\nCRITERIOS DE ACEPTACIÓN:\n${task.acceptance}` : "",
+    `\nDIRECTORIO DE TRABAJO: ${workspace.directory}`,
+    `RAMA: ${workspace.branch} → BASE: ${workspace.base}`,
+    "",
+    "Pasos:",
+    `1. Ejecuta \`git diff ${workspace.base}...HEAD\` para ver los cambios.`,
+    "2. Comprueba: criterios de aceptación, bugs evidentes, secretos o credenciales, restos de debug y cambios fuera de alcance.",
+    "3. No modifiques ningún archivo ni hagas commit, push ni merge.",
+    "",
+    "Responde con esta primera línea exacta:",
+    "VEREDICTO: APROBAR",
+    "o",
+    "VEREDICTO: RECHAZAR",
+    "",
+    "Después del veredicto añade como máximo 5 bullets con motivos (obligatorio si rechazas).",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+interface ReviewOutcome {
+  approved: boolean;
+  text: string;
+  reason: string;
+}
+
+async function reviewDiff(
+  client: Client,
+  task: Task,
+  workspace: Workspace,
+): Promise<ReviewOutcome> {
+  const model = parseModel(REVIEW_MODEL || task.model);
+  const session = await client.session.create({
+    title: `FLOWOPS review · ${task.title}`,
+    location: { directory: workspace.directory },
+    ...(model ? { model } : {}),
+  });
+
+  emit(task.id, "review.started", { sessionID: session.id });
+
+  const result = await runSession(
+    client,
+    task,
+    session.id,
+    buildReviewPrompt(task, workspace),
+  );
+  const text = result.text.slice(0, 4_000);
+
+  if (result.outcome !== "succeeded") {
+    return {
+      approved: false,
+      text,
+      reason: result.error || "El review no terminó correctamente.",
+    };
+  }
+
+  const match = text.match(/VEREDICTO:\s*(APROBAR|RECHAZAR)/i);
+  if (!match) {
+    return {
+      approved: false,
+      text,
+      reason: "El reviewer no emitió un veredicto claro.",
+    };
+  }
+
+  const approved = match[1].toUpperCase() === "APROBAR";
+  return {
+    approved,
+    text,
+    reason: approved
+      ? "El reviewer aprobó los cambios."
+      : "El reviewer rechazó los cambios.",
+  };
+}
+
+interface AutoMergeResult {
+  merged: boolean;
+  lines: string[];
+}
+
+async function reviewAndMerge(
+  client: Client,
+  task: Task,
+  workspace: Workspace,
+  prUrl: string,
+): Promise<AutoMergeResult> {
+  const lines: string[] = [];
+  const worktree = workspace.worktree;
+  const base = workspace.base;
+
+  if (!worktree || !base) {
+    lines.push("Auto-merge omitido: falta el worktree o la rama base.");
+    return { merged: false, lines };
+  }
+
+  let files: string[];
+  try {
+    files = await changedFiles(worktree, base);
+  } catch (error) {
+    const message = errorMessage(error);
+    emit(task.id, "review.rejected", {
+      reason: `No se pudo leer el diff: ${message}`,
+    });
+    lines.push(`Auto-merge omitido: no se pudo leer el diff (${message}).`);
+    return { merged: false, lines };
+  }
+
+  const sensitive = files.filter(isSensitivePath);
+  if (sensitive.length > 0) {
+    const reason = `La PR toca archivos sensibles: ${sensitive.join(", ")}`;
+    emit(task.id, "review.rejected", { reason, files: sensitive });
+    lines.push(`Auto-merge bloqueado: ${reason}.`);
+    await commentPullRequest(
+      worktree,
+      prUrl,
+      `**FLOWOPS review: rechazado**\n\n${reason}`,
+    ).catch((error: unknown) =>
+      emit(task.id, "review.comment.failed", { error: errorMessage(error) }),
+    );
+    return { merged: false, lines };
+  }
+
+  let review: ReviewOutcome;
+  try {
+    review = await reviewDiff(client, task, workspace);
+  } catch (error) {
+    const message = errorMessage(error);
+    emit(task.id, "review.rejected", { reason: message });
+    lines.push(`Review falló: ${message}.`);
+    return { merged: false, lines };
+  }
+
+  if (!review.approved) {
+    emit(task.id, "review.rejected", { reason: review.reason });
+    lines.push(`Review rechazado: ${review.reason}`);
+    const body = [
+      "**FLOWOPS review: rechazado**",
+      "",
+      review.text || review.reason,
+    ].join("\n");
+    await commentPullRequest(worktree, prUrl, body).catch((error: unknown) =>
+      emit(task.id, "review.comment.failed", { error: errorMessage(error) }),
+    );
+    return { merged: false, lines };
+  }
+
+  emit(task.id, "review.approved", { reason: review.reason });
+  lines.push("Review aprobado: mergeando la PR.");
+
+  try {
+    await mergePullRequest(worktree, prUrl, {
+      strategy: mergeStrategy(),
+      auto: MERGE_AUTO,
+      deleteBranch: true,
+    });
+  } catch (error) {
+    const state = await pullRequestState(worktree, prUrl);
+    if (state?.state !== "MERGED") {
+      const message = errorMessage(error);
+      emit(task.id, "pr.merge.failed", {
+        error: message,
+        state: state?.state ?? null,
+      });
+      lines.push(`Merge falló: ${message}`);
+      return { merged: false, lines };
+    }
+  }
+
+  const state = await pullRequestState(worktree, prUrl);
+  if (state?.state === "MERGED" || (!state && !MERGE_AUTO)) {
+    emit(task.id, "pr.merged", {
+      url: prUrl,
+      strategy: mergeStrategy(),
+      auto: MERGE_AUTO,
+    });
+    lines.push("PR mergeada automáticamente.");
+    return { merged: true, lines };
+  }
+
+  if (MERGE_AUTO) {
+    emit(task.id, "pr.merge.queued", {
+      url: prUrl,
+      strategy: mergeStrategy(),
+    });
+    lines.push(
+      "Auto-merge activado: la PR se mergeará cuando GitHub tenga todo en verde.",
+    );
+    return { merged: false, lines };
+  }
+
+  emit(task.id, "pr.merge.failed", {
+    error: "gh devolvió éxito pero la PR sigue abierta.",
+    state: state?.state ?? null,
+  });
+  lines.push("Merge no confirmado: la PR sigue abierta.");
+  return { merged: false, lines };
+}
+
 async function runTask(client: Client, task: Task) {
   log(`tomando «${task.title}» (${task.id.slice(0, 6)})`);
 
@@ -463,13 +698,34 @@ async function runTask(client: Client, task: Task) {
 
     if (result.outcome === "succeeded") {
       const git = await finalizeGit(task, workspace, agentText);
-      const summary = [agentText, "", "— Git —", ...git.lines]
+
+      let merged = false;
+      const autoLines: string[] = [];
+      if (git.prUrl && AUTOMERGE) {
+        try {
+          const auto = await reviewAndMerge(client, task, workspace, git.prUrl);
+          merged = auto.merged;
+          autoLines.push(...auto.lines);
+        } catch (error) {
+          const message = errorMessage(error);
+          emit(task.id, "review.rejected", { reason: message });
+          autoLines.push(`Auto-merge falló: ${message}`);
+        }
+      }
+
+      const summary = [
+        agentText,
+        "",
+        "— Git —",
+        ...git.lines,
+        ...(autoLines.length ? ["", "— Auto-merge —", ...autoLines] : []),
+      ]
         .join("\n")
         .trim()
         .slice(0, SUMMARY_LIMIT);
 
       updateTask(task.id, {
-        status: "review",
+        status: merged ? "done" : "review",
         summary: summary || null,
         branch: git.branch ?? workspace.branch,
         ...(git.prUrl ? { prUrl: git.prUrl } : {}),
@@ -478,8 +734,11 @@ async function runTask(client: Client, task: Task) {
         outcome: result.outcome,
         branch: git.branch,
         prUrl: git.prUrl,
+        merged,
       });
-      log(`«${task.title}» lista para review`);
+      log(
+        `«${task.title}» ${merged ? "mergeada automáticamente" : "lista para review"}`,
+      );
     } else {
       const reason =
         result.outcome === "timeout"
@@ -532,6 +791,14 @@ async function main() {
   );
 
   log(`conectado a ${endpoint.url}`);
+
+  if (AUTOMERGE) {
+    log(
+      `auto-merge activado (${mergeStrategy()}${MERGE_AUTO ? ", --auto" : ""})`,
+    );
+  } else {
+    log("auto-merge desactivado: las PR quedan en review");
+  }
 
   if (await ghAvailable()) {
     const authed = await ghAuthenticated(process.cwd());
