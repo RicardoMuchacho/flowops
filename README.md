@@ -6,6 +6,88 @@ Tablero kanban donde un agente de IA recoge las tareas y las resuelve.
 > funcional, worker que ejecuta al agente con OpenCode y publicación automática
 > en una rama (con PR si hay GitHub + `gh`).
 
+## Arquitectura y flujo automático
+
+FLOWOPS tiene dos procesos que comparten la misma base SQLite: el **board
+Next.js** (interfaz de entrada y observabilidad) y el **worker** (agente en
+segundo plano). Un ticket entra por el board, el worker lo reclama, el agente
+trabaja en un worktree aislado y el resultado vuelve al board como una PR lista
+para revisar o ya mergeada.
+
+```mermaid
+flowchart LR
+    subgraph UX["Board y usuario"]
+        USER["Usuario"]
+        BOARD["Board Next.js<br/>Backlog · Queue · Running · Review · Done · Issues"]
+        DRAWER["Drawer + timeline<br/>polling cada 2 s"]
+    end
+
+    API["API REST<br/>/api/tasks · /api/status · /api/settings"]
+
+    subgraph DB["SQLite · data/app.db"]
+        TASKS[("tasks")]
+        EVENTS[("task_events")]
+        META[("meta<br/>heartbeat y ajustes")]
+    end
+
+    subgraph WORKER["Worker · scripts/worker.mts"]
+        LOOP["Sondeo cada 2 s<br/>claimNextQueuedTask()"]
+        AGENT["Sesión OpenCode<br/>agente + auto-permisos"]
+        REVIEW["Sesión OpenCode<br/>reviewer (opcional)"]
+    end
+
+    subgraph GIT["Git / GitHub"]
+        WT["Worktree aislado<br/>rama flowops/id-slug"]
+        PR["Commit · push · PR"]
+        MERGE["gh pr merge"]
+    end
+
+    USER -->|"crea, edita o mueve"| BOARD
+    BOARD <-->|"REST"| API
+    API <--> TASKS
+    API <--> META
+    BOARD -.->|"abre"| DRAWER
+    DRAWER -.->|"lee eventos"| EVENTS
+    TASKS -->|"siguiente tarea en Queue"| LOOP
+    LOOP -->|"queued → running"| AGENT
+    AGENT --> WT
+    WT -->|"diff"| PR
+    PR -->|"FLOWOPS_AUTOMERGE=1"| REVIEW
+    REVIEW -->|"APROBAR"| MERGE
+    MERGE -->|"Done"| TASKS
+    REVIEW -->|"RECHAZAR o duda"| TASKS
+    AGENT -->|"eventos"| EVENTS
+    REVIEW -->|"eventos"| EVENTS
+    LOOP <-->|"heartbeat cada 5 s"| META
+```
+
+### Ciclo de vida de una tarea
+
+```mermaid
+flowchart LR
+    A["Backlog<br/>ticket creado"] -->|"drag & drop o Mover a"| B["Queue<br/>en cola"]
+    B -->|"worker: claim atómico"| C["Running<br/>agente OpenCode"]
+    C -->|"commit + push + PR"| D["Review<br/>PR abierta"]
+    C -->|"error o timeout de 20 min"| E["Issues<br/>bloqueada"]
+    D -->|"FLOWOPS_AUTOMERGE=1<br/>reviewer APRUEBA"| F["Done<br/>PR mergeada"]
+    D -.->|"rechazo, duda o sin AUTOMERGE"| H["Revisión humana<br/>desde el board"]
+    H -->|"merge manual"| F
+```
+
+1. El usuario crea el ticket en **Backlog** y lo mueve a **Queue**.
+2. El worker reclama la siguiente tarea `queued` (por prioridad y antigüedad),
+   la pasa a **Running** y crea su worktree y rama `flowops/...`.
+3. Una sesión de OpenCode resuelve la tarea con permisos auto-aprobados; sus
+   pasos quedan en `task_events` y se ven en vivo en el drawer.
+4. El worker hace commit, push y abre la PR con `gh`. Si no hay remoto o `gh`,
+   la tarea igualmente pasa a **Review** con los eventos `pr.skipped`.
+5. Con `FLOWOPS_AUTOMERGE=1`, una segunda sesión de OpenCode revisa el diff y
+   emite `VEREDICTO: APROBAR` o `RECHAZAR`. Solo con aprobación (y sin rutas
+   sensibles) se mergea la PR y la tarea pasa a **Done**; en cualquier otro
+   caso queda en **Review** para una persona.
+6. El board refresca tareas cada 6 s y el timeline cada 2 s; el heartbeat del
+   worker se muestra como **online / offline**.
+
 ## Stack
 
 - **Next.js 16** (App Router) + React 19 + TypeScript
