@@ -277,6 +277,71 @@ export async function createPullRequest(
   return stdout.split(/\r?\n/).filter(Boolean).pop() ?? "";
 }
 
+export type MergeStrategy = "squash" | "merge" | "rebase";
+
+export interface MergeOptions {
+  strategy: MergeStrategy;
+  auto: boolean;
+  deleteBranch: boolean;
+}
+
+export async function mergePullRequest(
+  worktree: string,
+  url: string,
+  options: MergeOptions,
+): Promise<void> {
+  const gh = await resolveGh();
+  if (!gh) throw new Error("GitHub CLI (gh) no está disponible.");
+  const args = ["pr", "merge", url, `--${options.strategy}`];
+  if (options.auto) args.push("--auto");
+  if (options.deleteBranch) args.push("--delete-branch");
+  await run(gh, args, worktree);
+}
+
+export async function commentPullRequest(
+  worktree: string,
+  url: string,
+  body: string,
+): Promise<void> {
+  const gh = await resolveGh();
+  if (!gh) throw new Error("GitHub CLI (gh) no está disponible.");
+  await run(gh, ["pr", "comment", url, "--body", body], worktree);
+}
+
+export interface PullRequestState {
+  state: string;
+  mergedAt: string | null;
+}
+
+export async function pullRequestState(
+  worktree: string,
+  url: string,
+): Promise<PullRequestState | null> {
+  const gh = await resolveGh();
+  if (!gh) return null;
+  try {
+    const { stdout } = await run(
+      gh,
+      ["pr", "view", url, "--json", "state,mergedAt"],
+      worktree,
+    );
+    return JSON.parse(stdout) as PullRequestState;
+  } catch {
+    return null;
+  }
+}
+
+export async function changedFiles(
+  worktree: string,
+  base: string,
+): Promise<string[]> {
+  const { stdout } = await git(
+    ["diff", "--name-only", `${base}...HEAD`],
+    worktree,
+  );
+  return stdout.split(/\r?\n/).filter(Boolean);
+}
+
 export async function ghAccount(): Promise<string | null> {
   const gh = await resolveGh();
   if (!gh) return null;

@@ -2,9 +2,9 @@
 
 Tablero kanban donde un agente de IA recoge las tareas y las resuelve.
 
-> Estado actual: **Fase 0 + 1 + 2 + 3** — board funcional, worker que ejecuta
-> al agente con OpenCode y publicación automática en una rama (con PR si hay
-> GitHub + `gh`).
+> Estado actual: **Fase 0 + 1 + 2 + 3** y auto-merge con review — board
+> funcional, worker que ejecuta al agente con OpenCode y publicación automática
+> en una rama (con PR si hay GitHub + `gh`).
 
 ## Stack
 
@@ -80,8 +80,8 @@ siembra con 5 tareas de ejemplo la primera vez.
 - Timeline en vivo en el panel de detalle (polling cada 2 s).
 - Endpoints nuevos: `GET /api/tasks/:id/events?after=<seq>` y `GET /api/status`.
 
-> El worker procesa una tarea cada vez. La revisión humana sigue siendo
-> obligatoria antes de mergear.
+> El worker procesa una tarea cada vez. Sin `FLOWOPS_AUTOMERGE`, la revisión
+> humana sigue siendo obligatoria antes de mergear.
 
 ## Qué incluye (Fase 3)
 
@@ -99,6 +99,32 @@ siembra con 5 tareas de ejemplo la primera vez.
   a **Review** con una nota en el resumen y eventos `git.*` / `pr.skipped`.
 - Eventos nuevos en el timeline: `worktree.created`, `git.committed`,
   `git.pushed`, `pr.created`, `pr.skipped`, etc.
+
+## Auto-merge con review (Fase 4, parcial)
+
+Con `FLOWOPS_AUTOMERGE=1` el worker añade un paso después de crear la PR:
+
+1. Rechaza sin consultar al modelo si el diff toca `.github/workflows/`, `.env*`
+   (salvo ficheros de ejemplo), claves (`*.pem`, `*.key`, …) o claves SSH.
+2. Abre una segunda sesión de OpenCode como reviewer sobre
+   `git diff <base>...HEAD`. El reviewer debe responder `VEREDICTO: APROBAR` o
+   `VEREDICTO: RECHAZAR`.
+3. Si aprueba, ejecuta `gh pr merge <url> --squash` (configurable) y mueve la
+   tarea a `Done`. Si rechaza, comenta los motivos en la PR y la deja en
+   `Review`. Cualquier duda (sin veredicto, timeout, conflicto, checks rojos)
+   también la deja en `Review`: nunca se mergea a ciegas.
+
+| Variable | Default | Uso |
+| --- | --- | --- |
+| `FLOWOPS_AUTOMERGE` | `0` | activa el paso (`1` o `true`) |
+| `FLOWOPS_REVIEW_MODEL` | modelo de la tarea | modelo del reviewer |
+| `FLOWOPS_MERGE_STRATEGY` | `squash` | `squash`, `merge` o `rebase` |
+| `FLOWOPS_MERGE_AUTO` | `0` | usa `gh pr merge --auto` y deja la tarea en `Review` hasta que GitHub mergee |
+
+Requisitos en GitHub: el usuario de `gh` debe poder mergear; con "PR
+obligatoria + 0 aprobaciones" en `develop` funciona. Si se exige 1 aprobación,
+el bot no puede aprobar su propia PR (haría falta una segunda cuenta o token).
+`--auto` requiere activar "Allow auto-merge" en el repo.
 
 ### Requisitos para PR en GitHub
 
@@ -162,5 +188,5 @@ repo_path, branch, pr_url, summary, session_id, timestamps.
 | 1 | Board CRUD + drag & drop ✅ |
 | 2 | Worker + OpenCode, sesión por tarea y logs en vivo ✅ |
 | 3 | Worktree por tarea, commit, push y PR (`gh`) ✅ |
-| 4 | Approve/merge, sendback con feedback, cancelar, permisos |
+| 4 | Auto-merge con review ✅; sendback con feedback, cancelar, permisos |
 | 5 | Reintentos, timeouts, concurrencia, auth y Docker |

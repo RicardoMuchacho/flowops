@@ -287,7 +287,14 @@ const EVENT_STYLE: Record<string, { label: string; tint: string }> = {
   "pr.created": { label: "PR creada", tint: "text-sky" },
   "pr.failed": { label: "PR falló", tint: "text-rose" },
   "pr.skipped": { label: "PR omitida", tint: "text-muted" },
-  "run.succeeded": { label: "Completado · listo para review", tint: "text-mint" },
+  "review.started": { label: "Review iniciado", tint: "text-sky" },
+  "review.approved": { label: "Review aprobado", tint: "text-mint" },
+  "review.rejected": { label: "Review rechazado", tint: "text-rose" },
+  "review.comment.failed": { label: "Comentario en PR falló", tint: "text-rose" },
+  "pr.merged": { label: "PR mergeada", tint: "text-mint" },
+  "pr.merge.queued": { label: "Auto-merge en cola", tint: "text-sky" },
+  "pr.merge.failed": { label: "Merge falló", tint: "text-rose" },
+  "run.succeeded": { label: "Ejecución completada", tint: "text-mint" },
   "run.failed": { label: "Ejecución bloqueada", tint: "text-rose" },
   "run.finished": { label: "Sesión cerrada", tint: "text-muted" },
 };
@@ -336,7 +343,24 @@ function eventDetail(event: TaskEvent): string {
     case "pr.skipped":
       return payloadText(event.payload, "reason");
     case "pr.created":
+    case "pr.merged":
+    case "pr.merge.queued":
       return payloadText(event.payload, "url");
+    case "review.started":
+      return payloadText(event.payload, "sessionID");
+    case "review.approved":
+    case "review.rejected":
+    case "pr.merge.failed":
+      return (
+        payloadText(event.payload, "reason") ||
+        payloadText(event.payload, "error")
+      );
+    case "review.comment.failed":
+      return payloadText(event.payload, "error");
+    case "run.succeeded": {
+      const merged = (event.payload as { merged?: boolean } | null)?.merged;
+      return merged ? "PR mergeada automáticamente" : "Listo para review";
+    }
     default:
       return "";
   }
